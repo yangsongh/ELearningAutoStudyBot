@@ -8,6 +8,7 @@ import requests
 
 from datetime import datetime
 from typing import Dict, Any, Optional
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 
 def get_login_qrcode(save_dir="qrcodes"):
@@ -676,6 +677,90 @@ def get_all_offering_list(column_id: str, token: str, page_size: int = 100) -> D
     }
 
 
+def refresh_course_progress(offering_course_id: int, token: str) -> Dict[str, Any]:
+    """
+    刷新课程学习进度
+
+    Args:
+        offering_course_id: 课程ID
+        token: 用户登录token
+
+    Returns:
+        dict: {
+            "success": bool,
+            "message": str,
+            "data": {
+                "examScores": list,
+                "remianStudyTime": int,  # 剩余学习时间（分钟）
+                "shouldStudyTime": int,  # 应学习时间（分钟）
+                "status": str            # 课程状态: N/I/C
+            } or None
+        }
+    """
+    url = f"https://elearningbluese.e-chinalife.com/els/learner-study/api/course/play/{offering_course_id}/refresh"
+
+    params = {
+        "__token": token
+    }
+
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6",
+        "Cache-Control": "no-cache",
+        "Connection": "keep-alive",
+        "Content-Type": "application/json",
+        "Origin": "https://elearningbluefe.e-chinalife.com",
+        "Pragma": "no-cache",
+        "Referer": "https://elearningbluefe.e-chinalife.com/",
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-site",
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0",
+        "dnt": "1",
+        "eplatform": "elsWeb",
+        "sec-ch-ua": '"Not=A?Brand";v="99", "Microsoft Edge";v="151", "Chromium";v="151"',
+        "sec-ch-ua-mobile": "?0",
+        "sec-ch-ua-platform": '"Windows"',
+        "sec-gpc": "1",
+        "system": "els",
+        "system-active": "els/blue eop/green"
+    }
+
+    try:
+        response = requests.post(url, headers=headers,
+                                 params=params, json={}, timeout=10)
+        response.raise_for_status()
+
+        result = response.json()
+
+        if result.get("code") != 0:
+            return {
+                "success": False,
+                "message": result.get("msg", "请求失败"),
+                "data": None
+            }
+
+        data = result.get("data", {})
+
+        return {
+            "success": True,
+            "message": result.get("msg", "操作成功"),
+            "data": {
+                "examScores": data.get("examScores", []),
+                "remianStudyTime": data.get("remianStudyTime"),
+                "shouldStudyTime": data.get("shouldStudyTime"),
+                "status": data.get("status")
+            }
+        }
+
+    except Exception as e:
+        return {
+            "success": False,
+            "message": f"刷新进度失败: {str(e)}",
+            "data": None
+        }
+
+
 def get_course_info(offering_course_id: int, token: str) -> Dict[str, Any]:
     """
     获取单节课程信息
@@ -988,8 +1073,8 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     流程：
     1. 获取课程信息和章节列表
     2. 获取riskToken和生成attemptToken、learnerAttemptId
-    3. 每20秒上报一次进度，每次time和location各+60
-    4. 每次上报后检查课程状态
+    3. 每隔一段时间上报一次进度，每次time和location分别递增
+    4. 每次上报后刷新学习进度、检查课程状态
     5. 课程完成后进行最终上报
 
     Args:
@@ -1005,7 +1090,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             "total_time": int      # 总学习时长（秒）
         }
     """
-    # 1. 获取课程基本信息
+    # 获取课程基本信息
     course_name = f"课程_{offering_course_id}"
     print(f"\n📚 开始学习课程: {offering_course_id}")
 
@@ -1027,7 +1112,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     print(f"   [{course_name}] classroomId: {classroom_id}")
     print(f"   [{course_name}] courseId: {course_id}")
 
-    # 2. 获取课程章节列表，获取rcoId
+    # 获取课程章节列表，获取rcoId
     menu_result = get_course_menu_list(offering_course_id, token)
     if not menu_result["success"] or not menu_result["data"]:
         return {
@@ -1053,9 +1138,9 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     # 查找第一个未完成的章节
     rco_id = None
     for item in menu_items:
-        if not item.get("finished", False):
-            rco_id = item.get("id")
-            break
+        # if not item.get("finished", False):
+        rco_id = item.get("id")
+        break
 
     # 如果没有未完成的章节，说明课程已完成
     if rco_id is None:
@@ -1070,7 +1155,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
 
     print(f"   [{course_name}] rcoId: {rco_id}")
 
-    # 3. 获取riskToken
+    # 获取riskToken
     risk_token = get_risk_token()
     if not risk_token:
         return {
@@ -1082,62 +1167,18 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
         }
     print(f"   [{course_name}] riskToken: {risk_token}")
 
-    # 4. 生成固定的attemptToken和learnerAttemptId
+    # 生成固定的attemptToken和learnerAttemptId
     attempt_token = uuid()
     learner_attempt_id = str(int(time.time() * 1000))  # 毫秒级时间戳
     print(f"   [{course_name}] attemptToken: {attempt_token}")
     print(f"   [{course_name}] learnerAttemptId: {learner_attempt_id}")
 
-    # # 5. 开始学习循环
-    # time_seconds = 0
-    # location_seconds = 0
-    # report_count = 0
-    # is_course_finished = False
-    # check_interval = 20  # 每20秒上报一次
-
-    # print(f"\n[{course_name}] ⏳ 开始学习，每{check_interval}秒上报一次进度...")
-    # print("-" * 60)
-
-    # while not is_course_finished:
-    #     # 上报进度
-    #     time_seconds += 60
-    #     location_seconds += 60
-    #     report_count += 1
-
-    #     result = save_course_progress(
-    #         token=token,
-    #         risk_token=risk_token,
-    #         rco_id=rco_id,
-    #         course_id=course_id,
-    #         classroom_id=classroom_id,
-    #         learner_attempt_id=learner_attempt_id,
-    #         attempt_token=attempt_token,
-    #         time=time_seconds,
-    #         location=location_seconds,
-    #         raw_status="I",
-    #         is_finished=False
-    #     )
-
-    #     if not result["success"]:
-    #         print(
-    #             f"   [{course_name}] ❌ 第{report_count}次上报失败: {result['message']}")
-    #         return {
-    #             "success": False,
-    #             "message": f"上报进度失败: {result['message']}",
-    #             "course_name": course_name,
-    #             "total_reports": report_count,
-    #             "total_time": time_seconds
-    #         }
-
-    #     print(
-    #         f"   [{course_name}] ✅ 第{report_count}次上报成功 (time={time_seconds}s, location={location_seconds}s)")
-
-    # 5. 开始学习循环
+    # 开始学习循环
     time_seconds = 0  # 初始值为0
     location_seconds = 0  # 初始值为0
     report_count = 0
     is_course_finished = False
-    check_interval = 20  # 每20秒上报一次
+    check_interval = 30  # 上报间隔
 
     print(f"\n[{course_name}] ⏳ 开始学习，每{check_interval}秒上报一次进度...")
     print("-" * 60)
@@ -1173,12 +1214,23 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
         print(
             f"   [{course_name}] ✅ 第{report_count}次上报成功 (time={time_seconds}s, location={location_seconds}s)")
 
-        # 上报完成后增加60
+        # 上报完成后递增
         time_seconds += 60
         location_seconds += 60
 
-        # 等待20秒再检查状态（模拟真实学习间隔）
+        # 等待一段时间再继续（模拟真实学习间隔）
         time.sleep(check_interval)
+
+        # 刷新学习进度
+        print(f"   [{course_name}] 刷新学习进度...")
+        refresh_result = refresh_course_progress(offering_course_id, token)
+        if refresh_result["success"] and refresh_result["data"]:
+            data = refresh_result["data"]
+            print(
+                f"   [{course_name}] 刷新成功 - 状态: {data['status']}, 剩余时间: {data['remianStudyTime']}分钟, 应学时间: {data['shouldStudyTime']}分钟")
+        else:
+            print(
+                f"   [{course_name}] ⚠️ 刷新进度失败: {refresh_result.get('message', '')}，继续学习...")
 
         # 检查课程状态
         check_result = get_course_menu_list(offering_course_id, token)
@@ -1198,7 +1250,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             print(f"\n[{course_name}] 🎉 课程已完成!")
             is_course_finished = True
 
-            # 6. 课程完成后的最终上报
+            # 课程完成后的最终上报
             print(f"\n[{course_name}] 📤 执行最终上报 (is_finished=True)...")
 
             # 生成新的attemptToken和learnerAttemptId
@@ -1247,5 +1299,181 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     }
 
 
-auto_study_course(
-    28796417670, 'els_web_48387576_F35B6CCAEA90063AAF556870D7C1AC51CC9D6CD2MjAyNjA4F2MDYwMTEx')
+def study_course_task(offering_course_id: int, token: str, course_name: str = "") -> Dict[str, Any]:
+    """
+    单个课程学习任务（用于多线程）
+
+    Args:
+        offering_course_id: 课程ID
+        token: 用户登录token
+        course_name: 课程名称（可选）
+
+    Returns:
+        dict: 学习结果
+    """
+    # 在开始学习前添加随机延迟
+    initial_delay = random.uniform(5, 30)
+    print(f"   [{course_name}] 随机延迟 {initial_delay:.1f} 秒后开始...")
+    time.sleep(initial_delay)
+
+    print(f"\n🔄 线程启动: 课程ID={offering_course_id}, 名称={course_name or '未知'}")
+    result = auto_study_course(offering_course_id, token)
+
+    status = "✅ 完成" if result["success"] else "❌ 失败"
+    print(
+        f"{status} 课程: {result['course_name']}, 上报次数: {result['total_reports']}, 学习时长: {result['total_time']}秒")
+
+    return result
+
+
+def batch_study_courses(column_id: str, max_workers: int = 15) -> Dict[str, Any]:
+    """
+    批量学习课程（多线程）
+
+    Args:
+        column_id: 课程栏目ID
+        max_workers: 最大并发线程数，默认15
+
+    Returns:
+        dict: {
+            "success": bool,
+            "message": str,
+            "total_courses": int,
+            "completed_courses": int,
+            "failed_courses": int,
+            "results": list
+        }
+    """
+    print("=" * 80)
+    print("📱 批量刷课程序启动")
+    print("=" * 80)
+
+    # 1. 扫码登录
+    login_result = login_with_qrcode()
+    if not login_result["success"]:
+        print(f"❌ 登录失败: {login_result['message']}")
+        return {
+            "success": False,
+            "message": f"登录失败: {login_result['message']}",
+            "total_courses": 0,
+            "completed_courses": 0,
+            "failed_courses": 0,
+            "results": []
+        }
+
+    token = login_result["login_token"]
+    print(f"\n✅ 登录成功!")
+    print(f"🔑 登录Token: {token}")
+
+    # 2. 获取课程列表
+    print(f"\n🔄 获取课程列表 (columnId={column_id})")
+    list_result = get_all_offering_list(column_id, token)
+
+    if not list_result["success"] or not list_result["data_list"]:
+        print(f"❌ 获取课程列表失败: {list_result.get('message', '未获取到课程数据')}")
+        return {
+            "success": False,
+            "message": f"获取课程列表失败: {list_result.get('message', '未获取到课程数据')}",
+            "total_courses": 0,
+            "completed_courses": 0,
+            "failed_courses": 0,
+            "results": []
+        }
+
+    courses = list_result["data_list"]
+    print(f"✅ 获取成功，共 {len(courses)} 条课程")
+
+    # 显示课程列表
+    for i, course in enumerate(courses, 1):
+        status_map = {"N": "未开始", "I": "进行中", "C": "已完成"}
+        status_text = status_map.get(course["status"], course["status"])
+        print(f"   {i}. {course['name']} (状态: {status_text})")
+
+    # 3. 多线程学习
+    print(f"\n🔄 开始多线程学习 (并发数: {max_workers})")
+    print("-" * 80)
+
+    results = []
+    completed_count = 0
+    failed_count = 0
+    skipped_count = 0
+
+    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+        future_to_course = {}
+        for idx, course in enumerate(courses):
+            if course["status"] == "C":
+                print(f"⏭️ 跳过已完成课程: {course['name']}")
+                skipped_count += 1
+                continue
+
+            # # 每提交一个任务后等待，防止服务器风控或限流
+            # if idx > 0:  # 第一个任务不等待
+            #     time.sleep(15)
+
+            future = executor.submit(
+                study_course_task,
+                course["offeringCourseId"],
+                token,
+                course["name"]
+            )
+            future_to_course[future] = course
+
+        # 等待所有任务完成
+        for future in as_completed(future_to_course):
+            course = future_to_course[future]
+            try:
+                result = future.result()
+                results.append(result)
+                if result["success"]:
+                    completed_count += 1
+                else:
+                    failed_count += 1
+            except Exception as e:
+                print(f"❌ 课程 {course['name']} 执行异常: {str(e)}")
+                failed_count += 1
+                results.append({
+                    "success": False,
+                    "message": f"执行异常: {str(e)}",
+                    "course_name": course["name"],
+                    "total_reports": 0,
+                    "total_time": 0
+                })
+
+    # 4. 统计结果
+    print("\n" + "=" * 80)
+    print("📊 刷课完成统计:")
+    print(f"   总课程数: {len(courses)}")
+    print(f"   已完成课程: {completed_count}")
+    print(f"   失败课程: {failed_count}")
+    print(f"   跳过课程(已完成的): {skipped_count}")
+    print("=" * 80)
+
+    # 显示失败课程详情
+    if failed_count > 0:
+        print("\n❌ 失败课程列表:")
+        for result in results:
+            if not result["success"]:
+                print(
+                    f"   - {result.get('course_name', '未知')}: {result.get('message', '未知错误')}")
+
+    return {
+        "success": True,
+        "message": "批量刷课完成",
+        "total_courses": len(courses),
+        "completed_courses": completed_count,
+        "failed_courses": failed_count,
+        "skipped_courses": skipped_count,
+        "results": results
+    }
+
+
+if __name__ == "__main__":
+    # 批量学习所有课程
+    result = batch_study_courses(
+        column_id="28642091287",
+    )
+
+    if result["success"]:
+        print(f"\n🎉 所有课程学习完成!")
+    else:
+        print(f"\n❌ 刷课失败: {result['message']}")
