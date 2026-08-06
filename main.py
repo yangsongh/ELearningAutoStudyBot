@@ -1,14 +1,22 @@
 import os
+import sys
 import json
 import time
 import base64
 import string
 import random
 import requests
+import threading
 
 from datetime import datetime
 from typing import Dict, Any, Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
+
+# 全局信号量，限制同时上报的请求数
+report_semaphore = threading.Semaphore(3)
+
+# 控制线程启动速率，限制每隔x秒同时启动的线程数
+start_semaphore = threading.Semaphore(1)
 
 
 def get_login_qrcode(save_dir="qrcodes"):
@@ -280,7 +288,7 @@ def wait_for_login(token: str, max_wait_time: int = 60, check_interval: float = 
     elapsed_time = 0
     last_status = None
 
-    print(f"⏳ 请扫描二维码登录... (等待时间: {max_wait_time}秒)")
+    print(f"\n⏳ 请扫描二维码登录... (等待时间: {max_wait_time}秒)")
 
     while elapsed_time < max_wait_time:
         result = query_qrcode_status(token)
@@ -350,9 +358,7 @@ def login_with_qrcode(save_dir="qrcodes"):
     Returns:
         dict: 登录结果
     """
-    print("=" * 50)
     print("📱 开始二维码登录流程")
-    print("=" * 50)
 
     # 1. 获取二维码
     print("\n🔄 正在获取二维码...")
@@ -397,9 +403,7 @@ def login_with_token(token: str) -> Dict[str, Any]:
     Returns:
         dict: 登录结果
     """
-    print("=" * 50)
-    print("🔑 使用Token直接登录")
-    print("=" * 50)
+    print("\n🔑 使用Token直接登录")
 
     # 验证token是否有效 - 尝试获取课程列表验证
     test_column_id = "28642091287"
@@ -617,8 +621,7 @@ def get_risk_token() -> Dict[str, Any]:
                 "message": "获取riskToken成功"
             }
         else:
-            error_msg = f"接口返回异常: status={result.get('status')}, 是否包含data={('data' in result)}"
-            print(f"获取riskToken失败: {error_msg}")
+            error_msg = f"接口返回异常: status={result.get('status')}, {result.get("msg", "请求失败")}"
             return {
                 "success": False,
                 "data": None,
@@ -627,7 +630,6 @@ def get_risk_token() -> Dict[str, Any]:
 
     except requests.exceptions.RequestException as e:
         error_msg = f"网络请求失败: {str(e)}"
-        print(error_msg)
         return {
             "success": False,
             "data": None,
@@ -635,7 +637,6 @@ def get_risk_token() -> Dict[str, Any]:
         }
     except json.JSONDecodeError as e:
         error_msg = f"JSON解析失败: {str(e)}"
-        print(error_msg)
         return {
             "success": False,
             "data": None,
@@ -643,7 +644,6 @@ def get_risk_token() -> Dict[str, Any]:
         }
     except Exception as e:
         error_msg = f"未知错误: {str(e)}"
-        print(error_msg)
         return {
             "success": False,
             "data": None,
@@ -1171,79 +1171,81 @@ def save_course_progress(
             "code": int  # 接口返回的code
         }
     """
-    url = f"https://elearningbluese.e-chinalife.com/els/learner-study/api/course/play/save?__token={token}"
+    # 获取信号量
+    with report_semaphore:
+        try:
+            url = f"https://elearningbluese.e-chinalife.com/els/learner-study/api/course/play/save?__token={token}"
 
-    # 如果课程已完成，将状态设为'C'
-    if is_finished:
-        raw_status = "C"
+            # 如果课程已完成，将状态设为'C'
+            if is_finished:
+                raw_status = "C"
 
-    # 构建请求体
-    payload = {
-        "riskToken": risk_token,
-        "rcoId": rco_id,
-        "courseId": course_id,
-        "clientType": "PC",
-        "classroomId": str(classroom_id),  # 转为字符串
-        "rawStatus": raw_status,
-        "time": time,
-        "location": location,
-        "learnerAttemptId": learner_attempt_id,
-        "attemptToken": attempt_token
-    }
+            # 构建请求体
+            payload = {
+                "riskToken": risk_token,
+                "rcoId": rco_id,
+                "courseId": course_id,
+                "clientType": "PC",
+                "classroomId": str(classroom_id),  # 转为字符串
+                "rawStatus": raw_status,
+                "time": time,
+                "location": location,
+                "learnerAttemptId": learner_attempt_id,
+                "attemptToken": attempt_token
+            }
 
-    # 如果课程已完成，将time和location除外的参数全部变成字符串形式
-    if is_finished:
-        payload["riskToken"] = str(payload["riskToken"])
-        payload["rcoId"] = str(payload["rcoId"])
-        payload["courseId"] = str(payload["courseId"])
-        payload["clientType"] = str(payload["clientType"])
-        payload["classroomId"] = str(payload["classroomId"])
-        payload["rawStatus"] = str(payload["rawStatus"])
-        payload["learnerAttemptId"] = str(payload["learnerAttemptId"])
-        payload["attemptToken"] = str(payload["attemptToken"])
+            # 如果课程已完成，将time和location除外的参数全部变成字符串形式
+            if is_finished:
+                payload["riskToken"] = str(payload["riskToken"])
+                payload["rcoId"] = str(payload["rcoId"])
+                payload["courseId"] = str(payload["courseId"])
+                payload["clientType"] = str(payload["clientType"])
+                payload["classroomId"] = str(payload["classroomId"])
+                payload["rawStatus"] = str(payload["rawStatus"])
+                payload["learnerAttemptId"] = str(payload["learnerAttemptId"])
+                payload["attemptToken"] = str(payload["attemptToken"])
 
-    headers = {
-        "Accept": "application/json, text/plain, */*",
-        "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6",
-        "Cache-Control": "no-cache",
-        "Connection": "keep-alive",
-        "Content-Type": "application/json",
-        "Origin": "https://elearningbluefe.e-chinalife.com",
-        "Pragma": "no-cache",
-        "Referer": "https://elearningbluefe.e-chinalife.com/",
-        "Sec-Fetch-Dest": "empty",
-        "Sec-Fetch-Mode": "cors",
-        "Sec-Fetch-Site": "same-site",
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0",
-        "eplatform": "elsWeb",
-        "sec-ch-ua": '"Not=A?Brand";v="99", "Microsoft Edge";v="151", "Chromium";v="151"',
-        "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": '"Windows"',
-        "system": "els",
-        "system-active": "els/blue eop/green"
-    }
+            headers = {
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6",
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "Content-Type": "application/json",
+                "Origin": "https://elearningbluefe.e-chinalife.com",
+                "Pragma": "no-cache",
+                "Referer": "https://elearningbluefe.e-chinalife.com/",
+                "Sec-Fetch-Dest": "empty",
+                "Sec-Fetch-Mode": "cors",
+                "Sec-Fetch-Site": "same-site",
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0",
+                "eplatform": "elsWeb",
+                "sec-ch-ua": '"Not=A?Brand";v="99", "Microsoft Edge";v="151", "Chromium";v="151"',
+                "sec-ch-ua-mobile": "?0",
+                "sec-ch-ua-platform": '"Windows"',
+                "system": "els",
+                "system-active": "els/blue eop/green"
+            }
 
-    try:
-        response = requests.post(url, headers=headers,
-                                 json=payload, timeout=10)
-        response.raise_for_status()
+            response = requests.post(url, headers=headers,
+                                     json=payload, timeout=10)
+            response.raise_for_status()
 
-        result = response.json()
-        code = result.get("code", -1)
-        msg = result.get("msg", "")
+            result = response.json()
+            code = result.get("code", -1)
+            msg = result.get("msg", "")
 
-        return {
-            "success": code == 0,
-            "message": msg,
-            "code": code
-        }
+            return {
+                "success": code == 0,
+                "message": msg,
+                "code": code
+            }
 
-    except Exception as e:
-        return {
-            "success": False,
-            "message": f"上报失败: {str(e)}",
-            "code": -1
-        }
+        except Exception as e:
+            return {
+                "success": False,
+                "message": f"上报失败: {str(e)}",
+                "code": -1
+            }
 
 
 def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
@@ -1272,7 +1274,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     """
     # 获取课程基本信息
     course_name = f"课程_{offering_course_id}"
-    print(f"\n📚 开始学习课程: {offering_course_id}")
+    print(f"📚 开始学习课程: {offering_course_id}")
 
     course_info_result = get_course_info_with_retry(offering_course_id, token)
     if not course_info_result["success"] or not course_info_result["data"]:
@@ -1340,7 +1342,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     if not risk_token_result["success"]:
         return {
             "success": False,
-            "message": "获取riskToken失败",
+            "message": f"获取riskToken失败: {risk_token_result.get('message', '')}",
             "course_name": course_name,
             "total_reports": 0,
             "total_time": 0
@@ -1361,8 +1363,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     is_course_finished = False
     check_interval = 30  # 上报间隔
 
-    print(f"\n[{course_name}] ⏳ 开始学习，每{check_interval}秒上报一次进度...")
-    print("-" * 60)
+    print(f"   [{course_name}] ⏳ 开始学习，每{check_interval}秒上报一次进度...")
 
     while not is_course_finished:
         # 上报进度 - 先上报当前值，再增加
@@ -1379,28 +1380,6 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             raw_status="I",
             is_finished=False
         )
-        # result = None
-        # retry_count = 0
-        # max_report_retries = 3
-        # while retry_count < max_report_retries:
-        #     result = save_course_progress_with_retry(
-        #         token=token,
-        #         risk_token=risk_token,
-        #         rco_id=rco_id,
-        #         course_id=course_id,
-        #         classroom_id=classroom_id,
-        #         learner_attempt_id=learner_attempt_id,
-        #         attempt_token=attempt_token,
-        #         time=time_seconds,  # 当前值
-        #         location=location_seconds,  # 当前值
-        #         raw_status="I",
-        #         is_finished=False
-        #     )
-        #     if result["success"]:
-        #         break
-        #     retry_count += 1
-        #     print(f"   [{course_name}] ⚠️ 第{retry_count}次重试上报...")
-        #     time.sleep(10)
 
         # 重试后依然上报失败
         if result and not result["success"]:
@@ -1453,11 +1432,11 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
 
         # 如果课程已完成
         if current_status == "C":
-            print(f"\n[{course_name}] 🎉 课程已完成!")
+            print(f"   [{course_name}] 🎉 课程已完成!")
             is_course_finished = True
 
             # 课程完成后的最终上报
-            print(f"\n[{course_name}] 📤 执行最终上报 (is_finished=True)...")
+            print(f"   [{course_name}] 📤 执行最终上报...")
 
             # 生成新的attemptToken和learnerAttemptId
             new_attempt_token = uuid()
@@ -1517,17 +1496,18 @@ def study_course_task(offering_course_id: int, token: str, course_name: str = ""
     Returns:
         dict: 学习结果
     """
-    # # 在开始学习前添加随机延迟
-    # initial_delay = random.uniform(0, 10)
-    # print(f"   [{course_name}] 随机延迟 {initial_delay:.1f} 秒后开始...")
-    # time.sleep(initial_delay)
+    # 获取启动许可（阻塞直到获得）
+    wait_time = 15
+    with start_semaphore:
+        print(f"⏳ 等待{wait_time}秒后开始课程: {course_name or '未知'}")
+        time.sleep(wait_time)
 
     print(f"\n🔄 线程启动: 课程ID={offering_course_id}, 名称={course_name or '未知'}")
     result = auto_study_course(offering_course_id, token)
 
     status = "✅ 完成" if result["success"] else "❌ 失败"
     print(
-        f"{status} 课程: {result['course_name']}, 上报次数: {result['total_reports']}, 学习时长: {result['total_time']}秒")
+        f"\n{status} 课程: {result['course_name']}, 上报次数: {result['total_reports']}, 学习时长: {result['total_time']}秒")
 
     return result
 
@@ -1551,14 +1531,11 @@ def batch_study_courses(column_id: str, max_workers: int = 15, token: Optional[s
             "results": list
         }
     """
-    print("=" * 80)
     print("📱 批量刷课程序启动")
-    print("=" * 80)
 
     # 1. 登录
     if token:
         # 使用提供的token直接登录
-        print(f"\n🔑 使用提供的Token登录...")
         login_result = login_with_token(token)
     else:
         # 扫码登录
@@ -1620,10 +1597,6 @@ def batch_study_courses(column_id: str, max_workers: int = 15, token: Optional[s
                 skipped_count += 1
                 continue
 
-            # 每提交一个任务后等待，防止服务器风控或限流
-            if idx > 0:  # 第一个任务不等待
-                time.sleep(15)
-
             future = executor.submit(
                 study_course_task,
                 course["offeringCourseId"],
@@ -1682,42 +1655,33 @@ def batch_study_courses(column_id: str, max_workers: int = 15, token: Optional[s
 
 
 if __name__ == "__main__":
-    import sys
+    column_id = "28642091287"
 
     # 检查是否通过命令行参数传入token
-    # 用法: python main.py [token]
     if len(sys.argv) > 1:
         token = sys.argv[1]
         print(f"📌 使用命令行参数提供的Token")
         result = batch_study_courses(
-            column_id="28642091287",
-            token=token
+            column_id=column_id,
+            token=token if token else None
         )
     else:
-        # 询问用户是否使用已有token
-        print("=" * 80)
+        # 询问用户登录方式
         print("🔑 请选择登录方式:")
-        print("   1. 扫码登录 (推荐)")
+        print("   1. 扫码登录")
         print("   2. 输入已有Token登录")
-        print("=" * 80)
 
-        choice = input("请选择 (1/2): ").strip()
+        choice = input("\n请选择 (1/2): ").strip()
 
-        if choice == "2":
-            token = input("请输入您的登录Token: ").strip()
-            if not token:
-                print("❌ Token不能为空，使用扫码登录")
-                result = batch_study_courses(
-                    column_id="28642091287"
-                )
-            else:
-                result = batch_study_courses(
-                    column_id="28642091287",
-                    token=token
-                )
-        else:
+        if choice == "1":
             result = batch_study_courses(
-                column_id="28642091287"
+                column_id=column_id
+            )
+        else:
+            token = input("请输入您的登录Token: ").strip()
+            result = batch_study_courses(
+                column_id=column_id,
+                token=token if token else None
             )
 
     if result["success"]:
