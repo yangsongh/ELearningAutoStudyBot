@@ -388,6 +388,48 @@ def login_with_qrcode(save_dir="qrcodes"):
     }
 
 
+def login_with_token(token: str) -> Dict[str, Any]:
+    """
+    使用已有的token直接登录
+
+    Args:
+        token: 用户登录token
+
+    Returns:
+        dict: 登录结果
+    """
+    print("=" * 50)
+    print("🔑 使用Token直接登录")
+    print("=" * 50)
+
+    # 验证token是否有效 - 尝试获取课程列表验证
+    test_column_id = "28642091287"
+    test_result = get_offering_list_with_retry(
+        test_column_id, token, page_num=1, page_size=1)
+
+    if test_result["success"]:
+        print(f"✅ Token验证成功!")
+        print(f"🔑 登录Token: {token}")
+        return {
+            "success": True,
+            "message": "Token验证成功",
+            "login_token": token,
+            "qr_file_path": None,
+            "qr_token": None,
+            "elapsed_time": 0
+        }
+    else:
+        print(f"❌ Token验证失败: {test_result.get('message', '无效的Token')}")
+        return {
+            "success": False,
+            "message": f"Token验证失败: {test_result.get('message', '无效的Token')}",
+            "login_token": None,
+            "qr_file_path": None,
+            "qr_token": None,
+            "elapsed_time": 0
+        }
+
+
 def uuid():
     # 1. 初始化数组和字符集
     e = [''] * 36
@@ -442,6 +484,60 @@ def generate_random_string() -> str:
 
     # 拼接成字符串返回
     return ''.join(chars)
+
+
+def retry_on_failure(max_retries: int = 3, delay: int = 5, retry_delay: int = 320):
+    """
+    重试装饰器
+
+    Args:
+        max_retries: 最大重试次数
+        delay: 普通重试延迟（秒）
+        retry_delay: 风控重试延迟（秒）
+    """
+    def decorator(func):
+        def wrapper(*args, **kwargs):
+            last_exception = None
+            for attempt in range(max_retries + 1):
+                try:
+                    result = func(*args, **kwargs)
+
+                    # 检查是否被风控
+                    if isinstance(result, dict) and result.get("code") == 2:
+                        error_msg = result.get("msg", "")
+                        if "异常操作行为" in error_msg:
+                            print(f"   ⚠️ 检测到风控限制: {error_msg}")
+                            if attempt < max_retries:
+                                print(
+                                    f"   🔄 等待 {retry_delay} 秒后重试 (第 {attempt + 1}/{max_retries} 次重试)...")
+                                time.sleep(retry_delay)
+                                continue
+                            else:
+                                print(f"   ❌ 风控重试次数已达上限")
+                                return result
+
+                    return result
+
+                except Exception as e:
+                    last_exception = e
+                    if attempt < max_retries:
+                        print(f"   ⚠️ 请求失败: {str(e)}")
+                        print(
+                            f"   🔄 等待 {delay} 秒后重试 (第 {attempt + 1}/{max_retries} 次重试)...")
+                        time.sleep(delay)
+                    else:
+                        print(f"   ❌ 重试次数已达上限")
+                        raise last_exception
+            return None
+        return wrapper
+    return decorator
+
+
+# 应用重试装饰器到关键函数
+@retry_on_failure(max_retries=3, delay=5, retry_delay=320)
+def get_risk_token_with_retry() -> Optional[str]:
+    """带重试的获取riskToken"""
+    return get_risk_token()
 
 
 def get_risk_token() -> Optional[str]:
@@ -515,6 +611,12 @@ def get_risk_token() -> Optional[str]:
     except json.JSONDecodeError as e:
         print(f"JSON解析失败: {e}")
         return None
+
+
+@retry_on_failure(max_retries=3, delay=5, retry_delay=320)
+def get_offering_list_with_retry(column_id: str, token: str, page_num: int = 1, page_size: int = 100) -> Dict[str, Any]:
+    """带重试的获取课程列表（单页）"""
+    return get_offering_list(column_id, token, page_num, page_size)
 
 
 def get_offering_list(column_id: str, token: str, page_num: int = 1, page_size: int = 100) -> Dict[str, Any]:
@@ -644,7 +746,8 @@ def get_all_offering_list(column_id: str, token: str, page_size: int = 100) -> D
     print(f"🔄 正在获取课程列表...")
 
     while True:
-        result = get_offering_list(column_id, token, page_num, page_size)
+        result = get_offering_list_with_retry(
+            column_id, token, page_num, page_size)
 
         if not result["success"]:
             return {
@@ -675,6 +778,12 @@ def get_all_offering_list(column_id: str, token: str, page_size: int = 100) -> D
         "data_list": all_data,
         "total_count": total_count
     }
+
+
+@retry_on_failure(max_retries=3, delay=5, retry_delay=320)
+def refresh_course_progress_with_retry(offering_course_id: int, token: str) -> Dict[str, Any]:
+    """带重试的刷新课程学习进度"""
+    return refresh_course_progress(offering_course_id, token)
 
 
 def refresh_course_progress(offering_course_id: int, token: str) -> Dict[str, Any]:
@@ -759,6 +868,12 @@ def refresh_course_progress(offering_course_id: int, token: str) -> Dict[str, An
             "message": f"刷新进度失败: {str(e)}",
             "data": None
         }
+
+
+@retry_on_failure(max_retries=3, delay=5, retry_delay=320)
+def get_course_info_with_retry(offering_course_id: int, token: str) -> Dict[str, Any]:
+    """带重试的获取课程信息"""
+    return get_course_info(offering_course_id, token)
 
 
 def get_course_info(offering_course_id: int, token: str) -> Dict[str, Any]:
@@ -847,6 +962,12 @@ def get_course_info(offering_course_id: int, token: str) -> Dict[str, Any]:
             "message": f"请求失败: {str(e)}",
             "data": None
         }
+
+
+@retry_on_failure(max_retries=3, delay=5, retry_delay=320)
+def get_course_menu_list_with_retry(offering_course_id: int, token: str) -> Dict[str, Any]:
+    """带重试的获取课程菜单列表"""
+    return get_course_menu_list(offering_course_id, token)
 
 
 def get_course_menu_list(offering_course_id: int, token: str) -> Dict[str, Any]:
@@ -953,6 +1074,27 @@ def get_course_menu_list(offering_course_id: int, token: str) -> Dict[str, Any]:
             "message": f"请求失败: {str(e)}",
             "data": None
         }
+
+
+@retry_on_failure(max_retries=3, delay=5, retry_delay=320)
+def save_course_progress_with_retry(
+    token: str,
+    risk_token: str,
+    rco_id: int,
+    course_id: int,
+    classroom_id: int,
+    learner_attempt_id: str,
+    attempt_token: str,
+    time: int = 0,
+    location: int = 0,
+    raw_status: str = "I",
+    is_finished: bool = False
+) -> Dict[str, Any]:
+    """带重试的上报课程学习进度"""
+    return save_course_progress(
+        token, risk_token, rco_id, course_id, classroom_id,
+        learner_attempt_id, attempt_token, time, location, raw_status, is_finished
+    )
 
 
 def save_course_progress(
@@ -1094,7 +1236,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     course_name = f"课程_{offering_course_id}"
     print(f"\n📚 开始学习课程: {offering_course_id}")
 
-    course_info_result = get_course_info(offering_course_id, token)
+    course_info_result = get_course_info_with_retry(offering_course_id, token)
     if not course_info_result["success"] or not course_info_result["data"]:
         return {
             "success": False,
@@ -1113,7 +1255,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     print(f"   [{course_name}] courseId: {course_id}")
 
     # 获取课程章节列表，获取rcoId
-    menu_result = get_course_menu_list(offering_course_id, token)
+    menu_result = get_course_menu_list_with_retry(offering_course_id, token)
     if not menu_result["success"] or not menu_result["data"]:
         return {
             "success": False,
@@ -1156,7 +1298,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     print(f"   [{course_name}] rcoId: {rco_id}")
 
     # 获取riskToken
-    risk_token = get_risk_token()
+    risk_token = get_risk_token_with_retry()
     if not risk_token:
         return {
             "success": False,
@@ -1185,7 +1327,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
 
     while not is_course_finished:
         # 上报进度 - 先上报当前值，再增加
-        result = save_course_progress(
+        result = save_course_progress_with_retry(
             token=token,
             risk_token=risk_token,
             rco_id=rco_id,
@@ -1223,7 +1365,8 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
 
         # 刷新学习进度
         print(f"   [{course_name}] 刷新学习进度...")
-        refresh_result = refresh_course_progress(offering_course_id, token)
+        refresh_result = refresh_course_progress_with_retry(
+            offering_course_id, token)
         if refresh_result["success"] and refresh_result["data"]:
             data = refresh_result["data"]
             print(
@@ -1233,7 +1376,8 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
                 f"   [{course_name}] ⚠️ 刷新进度失败: {refresh_result.get('message', '')}，继续学习...")
 
         # 检查课程状态
-        check_result = get_course_menu_list(offering_course_id, token)
+        check_result = get_course_menu_list_with_retry(
+            offering_course_id, token)
         if not check_result["success"] or not check_result["data"]:
             print(f"   [{course_name}] ⚠️ 检查课程状态失败，继续学习...")
             continue
@@ -1257,7 +1401,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             new_attempt_token = uuid()
             new_learner_attempt_id = str(int(time.time() * 1000))
 
-            final_result = save_course_progress(
+            final_result = save_course_progress_with_retry(
                 token=token,
                 risk_token=risk_token,
                 rco_id=rco_id,
@@ -1311,10 +1455,10 @@ def study_course_task(offering_course_id: int, token: str, course_name: str = ""
     Returns:
         dict: 学习结果
     """
-    # 在开始学习前添加随机延迟
-    initial_delay = random.uniform(5, 30)
-    print(f"   [{course_name}] 随机延迟 {initial_delay:.1f} 秒后开始...")
-    time.sleep(initial_delay)
+    # # 在开始学习前添加随机延迟
+    # initial_delay = random.uniform(0, 10)
+    # print(f"   [{course_name}] 随机延迟 {initial_delay:.1f} 秒后开始...")
+    # time.sleep(initial_delay)
 
     print(f"\n🔄 线程启动: 课程ID={offering_course_id}, 名称={course_name or '未知'}")
     result = auto_study_course(offering_course_id, token)
@@ -1326,13 +1470,14 @@ def study_course_task(offering_course_id: int, token: str, course_name: str = ""
     return result
 
 
-def batch_study_courses(column_id: str, max_workers: int = 15) -> Dict[str, Any]:
+def batch_study_courses(column_id: str, max_workers: int = 15, token: Optional[str] = None) -> Dict[str, Any]:
     """
     批量学习课程（多线程）
 
     Args:
         column_id: 课程栏目ID
         max_workers: 最大并发线程数，默认15
+        token: 可选的登录token，如果提供则直接使用，否则扫码登录
 
     Returns:
         dict: {
@@ -1348,8 +1493,15 @@ def batch_study_courses(column_id: str, max_workers: int = 15) -> Dict[str, Any]
     print("📱 批量刷课程序启动")
     print("=" * 80)
 
-    # 1. 扫码登录
-    login_result = login_with_qrcode()
+    # 1. 登录
+    if token:
+        # 使用提供的token直接登录
+        print(f"\n🔑 使用提供的Token登录...")
+        login_result = login_with_token(token)
+    else:
+        # 扫码登录
+        login_result = login_with_qrcode()
+
     if not login_result["success"]:
         print(f"❌ 登录失败: {login_result['message']}")
         return {
@@ -1361,7 +1513,7 @@ def batch_study_courses(column_id: str, max_workers: int = 15) -> Dict[str, Any]
             "results": []
         }
 
-    token = login_result["login_token"]
+    token = str(login_result["login_token"])
     print(f"\n✅ 登录成功!")
     print(f"🔑 登录Token: {token}")
 
@@ -1406,9 +1558,9 @@ def batch_study_courses(column_id: str, max_workers: int = 15) -> Dict[str, Any]
                 skipped_count += 1
                 continue
 
-            # # 每提交一个任务后等待，防止服务器风控或限流
-            # if idx > 0:  # 第一个任务不等待
-            #     time.sleep(15)
+            # 每提交一个任务后等待，防止服务器风控或限流
+            if idx > 0:  # 第一个任务不等待
+                time.sleep(15)
 
             future = executor.submit(
                 study_course_task,
@@ -1468,10 +1620,43 @@ def batch_study_courses(column_id: str, max_workers: int = 15) -> Dict[str, Any]
 
 
 if __name__ == "__main__":
-    # 批量学习所有课程
-    result = batch_study_courses(
-        column_id="28642091287",
-    )
+    import sys
+
+    # 检查是否通过命令行参数传入token
+    # 用法: python main.py [token]
+    if len(sys.argv) > 1:
+        token = sys.argv[1]
+        print(f"📌 使用命令行参数提供的Token")
+        result = batch_study_courses(
+            column_id="28642091287",
+            token=token
+        )
+    else:
+        # 询问用户是否使用已有token
+        print("=" * 80)
+        print("🔑 请选择登录方式:")
+        print("   1. 扫码登录 (推荐)")
+        print("   2. 输入已有Token登录")
+        print("=" * 80)
+
+        choice = input("请选择 (1/2): ").strip()
+
+        if choice == "2":
+            token = input("请输入您的登录Token: ").strip()
+            if not token:
+                print("❌ Token不能为空，使用扫码登录")
+                result = batch_study_courses(
+                    column_id="28642091287"
+                )
+            else:
+                result = batch_study_courses(
+                    column_id="28642091287",
+                    token=token
+                )
+        else:
+            result = batch_study_courses(
+                column_id="28642091287"
+            )
 
     if result["success"]:
         print(f"\n🎉 所有课程学习完成!")
