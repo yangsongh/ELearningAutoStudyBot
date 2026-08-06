@@ -193,7 +193,6 @@ def query_qrcode_status(token: str) -> Dict[str, Any]:
         # 解析状态
         status_code = data.get("code", 0)
         message = data.get("message", "")
-        success = data.get("success", False)
 
         # 判断各种状态
         is_scanned = False
@@ -497,14 +496,15 @@ def retry_on_failure(max_retries: int = 3, delay: int = 5, retry_delay: int = 32
     """
     def decorator(func):
         def wrapper(*args, **kwargs):
-            last_exception = None
+            last_result = None
             for attempt in range(max_retries + 1):
                 try:
                     result = func(*args, **kwargs)
+                    last_result = result
 
                     # 检查是否被风控
                     if isinstance(result, dict) and result.get("code") == 2:
-                        error_msg = result.get("msg", "")
+                        error_msg = result.get("message", "")
                         if "异常操作行为" in error_msg:
                             print(f"   ⚠️ 检测到风控限制: {error_msg}")
                             if attempt < max_retries:
@@ -516,31 +516,42 @@ def retry_on_failure(max_retries: int = 3, delay: int = 5, retry_delay: int = 32
                                 print(f"   ❌ 风控重试次数已达上限")
                                 return result
 
+                    # 检查是否请求失败（success=False）
+                    if isinstance(result, dict) and result.get("success") is False:
+                        error_msg = result.get("message", "未知错误")
+                        if attempt < max_retries:
+                            print(f"   ⚠️ 请求失败: {error_msg}")
+                            print(
+                                f"   🔄 等待 {delay} 秒后重试 (第 {attempt + 1}/{max_retries} 次重试)...")
+                            time.sleep(delay)
+                            continue
+                        else:
+                            print(f"   ❌ 重试次数已达上限")
+                            return result
+
                     return result
 
                 except Exception as e:
-                    last_exception = e
                     if attempt < max_retries:
-                        print(f"   ⚠️ 请求失败: {str(e)}")
+                        print(f"   ⚠️ 请求异常: {str(e)}")
                         print(
                             f"   🔄 等待 {delay} 秒后重试 (第 {attempt + 1}/{max_retries} 次重试)...")
                         time.sleep(delay)
                     else:
                         print(f"   ❌ 重试次数已达上限")
-                        raise last_exception
-            return None
+                        raise
+            return last_result  # 所有重试都失败时返回最后的失败结果
         return wrapper
     return decorator
 
 
-# 应用重试装饰器到关键函数
 @retry_on_failure(max_retries=3, delay=5, retry_delay=320)
-def get_risk_token_with_retry() -> Optional[str]:
+def get_risk_token_with_retry() -> Dict[str, Any]:
     """带重试的获取riskToken"""
     return get_risk_token()
 
 
-def get_risk_token() -> Optional[str]:
+def get_risk_token() -> Dict[str, Any]:
     """
     获取 riskToken（风险令牌）
 
@@ -551,9 +562,9 @@ def get_risk_token() -> Optional[str]:
         无参数，所有配置均为内部固定值
 
     Returns:
-        Optional[str]: 
-            成功时返回 riskToken 字符串（即接口返回的 data 字段）
-            失败时返回 None
+        Dict[str, Any]: 
+            成功时返回 {"success": True, "data": "riskToken字符串", "message": "操作成功"}
+            失败时返回 {"success": False, "message": "错误信息", "data": None}
     """
 
     # 固定的 A 和 B 字符串
@@ -600,17 +611,44 @@ def get_risk_token() -> Optional[str]:
         # 5. 提取 data 字段作为 riskToken
         if result.get("status") == 2 and "data" in result:
             risk_token = result["data"]
-            return risk_token
+            return {
+                "success": True,
+                "data": risk_token,
+                "message": "获取riskToken成功"
+            }
         else:
-            print(f"接口返回异常: {result}")
-            return None
+            error_msg = f"接口返回异常: status={result.get('status')}, 是否包含data={('data' in result)}"
+            print(f"获取riskToken失败: {error_msg}")
+            return {
+                "success": False,
+                "data": None,
+                "message": error_msg
+            }
 
     except requests.exceptions.RequestException as e:
-        print(f"请求失败: {e}")
-        return None
+        error_msg = f"网络请求失败: {str(e)}"
+        print(error_msg)
+        return {
+            "success": False,
+            "data": None,
+            "message": error_msg
+        }
     except json.JSONDecodeError as e:
-        print(f"JSON解析失败: {e}")
-        return None
+        error_msg = f"JSON解析失败: {str(e)}"
+        print(error_msg)
+        return {
+            "success": False,
+            "data": None,
+            "message": error_msg
+        }
+    except Exception as e:
+        error_msg = f"未知错误: {str(e)}"
+        print(error_msg)
+        return {
+            "success": False,
+            "data": None,
+            "message": error_msg
+        }
 
 
 @retry_on_failure(max_retries=3, delay=5, retry_delay=320)
@@ -1298,8 +1336,8 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
     print(f"   [{course_name}] rcoId: {rco_id}")
 
     # 获取riskToken
-    risk_token = get_risk_token_with_retry()
-    if not risk_token:
+    risk_token_result = get_risk_token_with_retry()
+    if not risk_token_result["success"]:
         return {
             "success": False,
             "message": "获取riskToken失败",
@@ -1307,6 +1345,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             "total_reports": 0,
             "total_time": 0
         }
+    risk_token = risk_token_result["data"]
     print(f"   [{course_name}] riskToken: {risk_token}")
 
     # 生成固定的attemptToken和learnerAttemptId
@@ -1340,8 +1379,31 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             raw_status="I",
             is_finished=False
         )
+        # result = None
+        # retry_count = 0
+        # max_report_retries = 3
+        # while retry_count < max_report_retries:
+        #     result = save_course_progress_with_retry(
+        #         token=token,
+        #         risk_token=risk_token,
+        #         rco_id=rco_id,
+        #         course_id=course_id,
+        #         classroom_id=classroom_id,
+        #         learner_attempt_id=learner_attempt_id,
+        #         attempt_token=attempt_token,
+        #         time=time_seconds,  # 当前值
+        #         location=location_seconds,  # 当前值
+        #         raw_status="I",
+        #         is_finished=False
+        #     )
+        #     if result["success"]:
+        #         break
+        #     retry_count += 1
+        #     print(f"   [{course_name}] ⚠️ 第{retry_count}次重试上报...")
+        #     time.sleep(10)
 
-        if not result["success"]:
+        # 重试后依然上报失败
+        if result and not result["success"]:
             print(
                 f"   [{course_name}] ❌ 第{report_count+1}次上报失败: {result['message']}")
             return {
