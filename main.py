@@ -1431,7 +1431,7 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
         print(f"   [{course_name}] 📊 状态: {current_status}, 剩余时间: {remain_time}")
 
         # 如果课程已完成
-        if current_status == "C":
+        if current_status == "C" or remain_time == "0分钟":
             print(f"   [{course_name}] 🎉 课程已完成!")
             is_course_finished = True
 
@@ -1439,8 +1439,8 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
             print(f"   [{course_name}] 📤 执行最终上报...")
 
             # 生成新的attemptToken和learnerAttemptId
-            new_attempt_token = uuid()
-            new_learner_attempt_id = str(int(time.time() * 1000))
+            # new_attempt_token = uuid()
+            # new_learner_attempt_id = str(int(time.time() * 1000))
 
             final_result = save_course_progress_with_retry(
                 token=token,
@@ -1448,16 +1448,24 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
                 rco_id=rco_id,
                 course_id=course_id,
                 classroom_id=classroom_id,
-                learner_attempt_id=new_learner_attempt_id,
-                attempt_token=new_attempt_token,
-                time=0,  # time重置为0
+                learner_attempt_id=learner_attempt_id,
+                attempt_token=attempt_token,
+                time=time_seconds,  # time继续递增
+                # learner_attempt_id=new_learner_attempt_id,
+                # attempt_token=new_attempt_token,
+                # time=0,  # time重置为0
                 location=location_seconds,  # location继续递增
                 raw_status="C",
-                is_finished=True
+                # is_finished=True
             )
 
-            if final_result["success"]:
-                print(f"   [{course_name}] ✅ 最终上报成功")
+            # 最终上报后，刷新学习进度
+            print(f"   [{course_name}] 📤 最终上报完成，刷新学习进度...")
+            refresh_result = refresh_course_progress_with_retry(
+                offering_course_id, token)
+
+            if final_result["success"] and refresh_result["success"]:
+                print(f"   [{course_name}] ✅ 最终上报并刷新学习进度成功")
                 return {
                     "success": True,
                     "message": "课程学习完成",
@@ -1466,10 +1474,11 @@ def auto_study_course(offering_course_id: int, token: str) -> Dict[str, Any]:
                     "total_time": time_seconds
                 }
             else:
-                print(f"   [{course_name}] ❌ 最终上报失败: {final_result['message']}")
+                print(
+                    f"   [{course_name}] ❌ 最终上报或刷新学习进度失败: {final_result['message']} | {refresh_result["message"]}")
                 return {
                     "success": False,
-                    "message": f"最终上报失败: {final_result['message']}",
+                    "message": f"最终上报或刷新学习进度失败: {final_result['message']} | {refresh_result["message"]}",
                     "course_name": course_name,
                     "total_reports": report_count,
                     "total_time": time_seconds
@@ -1655,7 +1664,8 @@ def batch_study_courses(column_id: str, max_workers: int = 15, token: Optional[s
 
 
 if __name__ == "__main__":
-    column_id = "28642091287"
+    # column_id = "26385034292"  # 保险基础（三级）板块
+    column_id = "28642091287"  # 2026年个险销售人员合规培训课程
 
     # 检查是否通过命令行参数传入token
     if len(sys.argv) > 1:
