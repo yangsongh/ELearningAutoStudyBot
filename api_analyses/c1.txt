@@ -1,0 +1,31 @@
+curl --url ^"https://newsris.e-chinalife.com/udid/c1?^" ^
+  -H ^"Accept: application/json, text/plain, */*^" ^
+  -H ^"Accept-Language: zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6^" ^
+  -H ^"Cache-Control: no-cache^" ^
+  -H ^"Connection: keep-alive^" ^
+  -H ^"Origin: https://elearningbluefe.e-chinalife.com^" ^
+  -H ^"Param: [Param]^" ^
+  -H ^"Pragma: no-cache^" ^
+  -H ^"Referer: https://elearningbluefe.e-chinalife.com/^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-site^" ^
+  -H ^"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0^" ^
+  -H ^"dnt: 1^" ^
+  -H ^"sec-ch-ua: ^\^"Not=A?Brand^\^";v=^\^"99^\^", ^\^"Microsoft Edge^\^";v=^\^"151^\^", ^\^"Chromium^\^";v=^\^"151^\^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^\^"Windows^\^"^" ^
+  -H ^"sec-gpc: 1^"
+
+Param
+    调用随机字符串生成函数（generate_random_string）后，左右各拼接固定字符串得到
+    随机字符串左边插入A，右边插入B。
+    A：j6JTUvz2q2J5l5l5l3Zf-OZ4GpNk-fYCl9GH-vN5-pGfl5NElOBpVOY2-37wGfRElOmklOBfG3Sf-9ZfVCBHq3Gg-9-mVfz8-prsVOr8-3G2PDJTUvRojh0EBCFePDJ8GaBABCk4VC7Hl9zeGp7gVCd5-fNCqvJCq9GglOSwVO-5V5owB2w2M_S2q2JhUv4pV2BTB5RQBCF4PDJCG6BAB_YXUfHndf42PDJFG6BA-Dw2MbY_BCF2j57Qzg42PDJTdvdpBCF2j57Qzg4tlv4tlv4QRgBtlv4QYYV2PDJkM_z2q2J8M5QXMsdXB2w2Gfo2qCZTB_JwBCF2Vp7fVCSs-po6GfBwlCJml5zwVpm2-3RCq9G6GCN2VCk2PDJQdbV2q2J2V5GwlC0mV3kp-9Y2Vv-kq9oe-5zwV3mmV5V4V3S8VaBTB5-kBCF6-Dw2r5YpBCF2V3k6VOTeVO7wB2w2GhB2q2Beq3BwqpZwqOS2PDJgM6BAP3z4VDw2rbB2qCSXqOkHq3kHq3rfV3o4V3z6Vaw2MbV2qCZTB_-pBCFePDJuM5z2qCZTB5N2BCFwPDJnlDBAVDw2GvR2BCu5Gveplaw2dbV2q2BwqflmMb-EqflmMb-EB2w2dfY2BCF2VpNE-OGgVCY5V5zsqOB4l3RmlCZfGCNEGvBgGpJk-Oo2PDJ_UaBABkdnMfdTla0JM5VXBDm-Uv-6Ms-nl_zuqgNqRgeNBDm-Uv-6Ms-nl_zTBZ8uGsJnrfL5dD0DGh-uG60alvHklhB7RbJud5Y6BD7wjOSwVOSwVOmOya0ZUhJEGszpROZeBblphpYWVD0wr8I8hpSTBZzpROZeyaBTB5-wdDBAB5-EVp0EGfzHq9-kG3JmlOSg-vGfVpR2VvN2-ClC-9YkB2w2U9e2BCu5Gveplaw2U9enBCu5Gveplaw2U9e6BCu5Gveplaw2U9eTBCu5Gveplaw2Gsz2qC
+    B：w2dh-ErkEkBCF2JoopJ37wJ3kwJoo4JoJ9J3kHJooHJ37sJ3mOJoo8JoZeJoNDJoo8J37fJ3kHJ3Bwdh-ErkEZJoopJ37wJ3keB2w2Gh0wafYHBCF2VpV8GC7Hl9V8q9G6V9z8-CrHGvVeq3GglOr6VOmE-pV2Wz==
+
+接口返回数据示例：
+{
+	"data":"6a733e83R7DGIqkMLyeZKBDVwT4qRLFVe8mHrKD1",
+	"msg":"success",
+	"status":2
+}

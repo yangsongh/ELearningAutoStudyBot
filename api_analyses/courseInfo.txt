@@ -1,0 +1,77 @@
+curl --url ^"https://elearningbluese.e-chinalife.com/els/learner-study/api/course/[offeringCourseId]/info?__token=[__token]^" ^
+  -H ^"Accept: application/json, text/plain, */*^" ^
+  -H ^"Accept-Language: zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6^" ^
+  -H ^"Cache-Control: no-cache^" ^
+  -H ^"Connection: keep-alive^" ^
+  -H ^"Origin: https://elearningbluefe.e-chinalife.com^" ^
+  -H ^"Pragma: no-cache^" ^
+  -H ^"Referer: https://elearningbluefe.e-chinalife.com/^" ^
+  -H ^"Sec-Fetch-Dest: empty^" ^
+  -H ^"Sec-Fetch-Mode: cors^" ^
+  -H ^"Sec-Fetch-Site: same-site^" ^
+  -H ^"User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0.0.0 Safari/537.36 Edg/151.0.0.0^" ^
+  -H ^"dnt: 1^" ^
+  -H ^"eplatform: elsWeb^" ^
+  -H ^"sec-ch-ua: ^\^"Not=A?Brand^\^";v=^\^"99^\^", ^\^"Microsoft Edge^\^";v=^\^"151^\^", ^\^"Chromium^\^";v=^\^"151^\^"^" ^
+  -H ^"sec-ch-ua-mobile: ?0^" ^
+  -H ^"sec-ch-ua-platform: ^\^"Windows^\^"^" ^
+  -H ^"sec-gpc: 1^" ^
+  -H ^"system: els^" ^
+  -H ^"system-active: els/blue eop/green^"
+
+offeringCourseId
+    调用get_offering_list函数（offeringList接口）得到的单节课程id。
+
+__token
+    用户登录token。
+
+接口返回数据示例：
+{
+    "msg": "操作成功",
+    "data": {
+        "courseType": "ONLINE",
+        "imageUrl": "/cons2024/upload/2026/05/23/f058fdfb-ab76-47f6-a453-2bc38b9619de.jpg",
+        "offeringCourseId": null,
+        "offerId": 28796102263,
+        "courseId": 28796102264,
+        "name": "1.1 反洗钱知识培训",
+        "period": 1.0,
+        "duration": 57,
+        "browseCount": 3494976,
+        "collectCount": 375,
+        "collected": false,
+        "likeCount": 509,
+        "liked": false,
+        "shareCount": 0,
+        "desc": null,
+        "startDate": "2026-05-25 00:00:00",
+        "endDate": "2027-01-31 00:00:00",
+        "finished": true,
+        "isEnd": false,
+        "teacher": {
+            "id": 355048,
+            "name": "刘夏临",
+            "site": "寿险分站",
+            "dept": null,
+            "group": "总公司,员工,寿险公司本级,培训部,培训规划处",
+            "position": null,
+            "imageUrl": null,
+            "courseList": null,
+            "fans": null,
+            "followed": null,
+            "coreTeacher": null
+        },
+        "studentAppUrl": null,
+        "studentPcUrl": null,
+        "teacherUrl": null,
+        "essentialList": null,
+        "labelName": null,
+        "contentId": null,
+        "checkStudy": 1,
+        "refreshFrequency": 5,
+        "remainStudyTime": null,
+        "status": null,
+        "courseMenuItemDtos": null
+    },
+    "code": 0
+}
